@@ -24,3 +24,11 @@ Lint, type checking, Node tests and production builds were run incrementally. Th
 ## Remaining deployment work
 
 Configure Vercel server secrets, OTP verification, production administrator, backups, networking and a scheduler. The protected jobs endpoint is implemented but no external schedule has been registered. Production provider behavior and full authenticated Vercel traffic remain unverified.
+
+## Dev production sign-in checks
+
+The production origin is https://reactjsinsights.vercel.app. Set PG_ORIGIN to this exact origin in Vercel Production. An explicit PG_ORIGIN overrides the default. Previews require their own configured origin. Login and uploads compare the browser Origin against the same server-side value. No cross-origin sharing is required.
+
+Set MONGODB_URI in Vercel Production and verify the deployment network can reach Atlas. The health handler returns a generic 503 and logs only an atlas_health_failed category on failure. Production OTP requires PG_OTP_ENABLED=yes, PG_OTP_URL and PG_OTP_TOKEN for the adapter contract in API_DESIGN.md. No production demo login is available. Local npm run dev uses only demo accounts.
+
+The local suite now has 15 tests. A production smoke test confirmed that the canonical origin reaches the 401 authentication boundary while unrelated and absent origins get 403. A local Chrome test verified development OTP, sign-out and private image isolation. Recheck the deployed health endpoint and signed-out login after redeployment.

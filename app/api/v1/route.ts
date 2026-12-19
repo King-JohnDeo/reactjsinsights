@@ -1,3 +1,4 @@
+import { acceptsOrigin } from "@/server/origin";
 import { database, authenticated, principal, login } from "@/server/atlas";
 import { gateway, configured } from "@/server/providers";
 import { pick, reserve } from "@/server/assistant";
@@ -22,13 +23,10 @@ export async function POST(req: NextRequest) {
       status,
       headers: { "Cache-Control": "no-store" },
     });
-  const origin = process.env.PG_ORIGIN || (demo ? "http://localhost:3000" : "");
-  if (
-    !origin ||
-    req.headers.get("origin") !== origin ||
-    !req.headers.get("content-type")?.startsWith("application/json")
-  )
-    return reply({ error: "Unauthorized origin" }, 403);
+  if (!acceptsOrigin(req.headers.get("origin")))
+    return reply({ code: "ORIGIN_DENIED", error: "Unauthorized origin" }, 403);
+  if (!req.headers.get("content-type")?.startsWith("application/json"))
+    return reply({ error: "Expected JSON" }, 415);
   const db = demo ? open() : undefined;
   try {
     const body = await req.text();

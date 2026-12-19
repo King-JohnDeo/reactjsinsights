@@ -1,8 +1,8 @@
+import { localDemo } from "./origin.ts";
 import { Workspace } from "./workspace.ts";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-export const demo =
-  process.env.NODE_ENV === "development" && process.env.PG_DEMO === "1";
+export const demo = localDemo();
 export const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 export const token = () => randomBytes(32).toString("hex");
 export class Problem extends Error {}

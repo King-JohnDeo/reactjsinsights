@@ -1,3 +1,4 @@
+import { acceptsOrigin } from "@/server/origin";
 import { database, principal, runTransaction } from "@/server/atlas";
 import type { mongo } from "mongoose";
 import { token } from "@/server/db";
@@ -85,10 +86,8 @@ export async function GET(req: NextRequest) {
 }
 export async function PUT(req: NextRequest) {
   const size = Number(req.headers.get("content-length"));
-  const origin = process.env.PG_ORIGIN || (demo ? "http://localhost:3000" : "");
   if (
-    !origin ||
-    req.headers.get("origin") !== origin ||
+    !acceptsOrigin(req.headers.get("origin")) ||
     !(size > 0 && size <= 3000000)
   )
     return denied();
@@ -121,19 +120,17 @@ export async function PUT(req: NextRequest) {
             { $set: { body: jpeg, updatedAt: new Date() } },
             { upsert: true, session },
           );
-        await atlas
-          .collection("records")
-          .insertOne(
-            {
-              id: token(),
-              org: a.org,
-              at: new Date().toISOString(),
-              kind: "Audit",
-              name: "Image updated",
-              ref: a.target,
-            },
-            { session },
-          );
+        await atlas.collection("records").insertOne(
+          {
+            id: token(),
+            org: a.org,
+            at: new Date().toISOString(),
+            kind: "Audit",
+            name: "Image updated",
+            ref: a.target,
+          },
+          { session },
+        );
         return Response.json({ ok: true });
       });
     return tx(db, () => {

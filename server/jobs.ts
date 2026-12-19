@@ -1,3 +1,4 @@
+import { trustedOrigin } from "./origin.ts";
 import { Workspace } from "./workspace.ts";
 import { configured } from "./providers.ts";
 import { type Row, type DB, type Form, check, add, rows } from "./db.ts";
@@ -128,7 +129,7 @@ export async function deliver(
           ? "Your PG360 invitation for " +
             job.name +
             ". Sign in at " +
-            process.env.PG_ORIGIN
+            trustedOrigin()
           : job.name,
       };
     });

@@ -2,7 +2,7 @@
 import Attachment from "./attachment";
 import { due } from "@/server/dates";
 import { useState, useEffect } from "react";
-import { Building2 } from "lucide-react";
+import { Building2, ShieldAlert } from "lucide-react";
 import type { Form, Row, User } from "@/server/db";
 const brand = (
   <div className="brand">
@@ -29,14 +29,24 @@ export default function Home() {
   const [data, set] = useState<State>(),
     [message, msg] = useState(""),
     [demo, dev] = useState(false),
-    [ready, enable] = useState(false),
+    [ready, enable] = useState<boolean>(),
     [mobile, phone] = useState(""),
     [code, otp] = useState(""),
+    [originState, setOrigin] = useState<"ok" | "open" | "dismissed">("ok"),
     [busy, wait] = useState(true);
   async function send(f: Form) {
     wait(true);
     try {
       const r = await api(f);
+      if (
+        r.statusCode === 403 &&
+        (r.code === "ORIGIN_DENIED" || r.error === "Unauthorized origin")
+      ) {
+        msg("");
+        setOrigin("open");
+        return false;
+      }
+      setOrigin("ok");
       if (r.statusCode === 401 || f.action === "logout") {
         set(undefined);
         otp("");
@@ -47,7 +57,11 @@ export default function Home() {
         }
       }
       if (r.error) {
-        msg(r.error);
+        msg(
+          r.error === "Sign in to continue" && f.action === "read"
+            ? ""
+            : r.error,
+        );
         return false;
       }
       if (r.pending) otp("pending");
@@ -80,7 +94,14 @@ export default function Home() {
               {code && " · OTP " + code}
             </small>
           ) : (
-            !busy && !ready && <p>Mobile verification is unavailable.</p>
+            !busy &&
+            ready === false &&
+            originState === "ok" && <p>Mobile verification is unavailable.</p>
+          )}
+          {originState === "dismissed" && (
+            <button onClick={() => setOrigin("open")}>
+              View sign-in issue
+            </button>
           )}
           <form
             onSubmit={async (e) => {
@@ -123,6 +144,34 @@ export default function Home() {
         <Workspace {...data} send={send} message={message} />
       )}
       {message && <p role="alert">{message}</p>}
+      {originState === "open" && (
+        <dialog
+          role="alertdialog"
+          aria-labelledby="origin-title"
+          aria-describedby="origin-description"
+          ref={(dialog) => {
+            if (dialog && !dialog.open) dialog.showModal();
+          }}
+          onCancel={() => setOrigin("dismissed")}
+        >
+          <h2 className="line" id="origin-title">
+            Unauthorized origin <ShieldAlert aria-hidden="true" />
+          </h2>
+          <p id="origin-description">
+            PG360 doesn’t recognize this website address. Open the official
+            PG360 link or contact your administrator.
+          </p>
+          <div className="line">
+            <button onClick={() => setOrigin("dismissed")}>Close</button>
+            <button
+              className="primary"
+              onClick={() => window.location.reload()}
+            >
+              Reload page
+            </button>
+          </div>
+        </dialog>
+      )}
     </main>
   );
 }
