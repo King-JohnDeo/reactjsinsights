@@ -1,3 +1,4 @@
+import { reconcile } from "./payment-requests.ts";
 import { open, tx, demo, rows } from "./db.ts";
 import { today } from "./service.ts";
 import { bill } from "./billing.ts";
@@ -29,6 +30,7 @@ async function tick() {
           const day = today();
           if (org === "platform") return;
           bill(db, String(org), day);
+          reconcile(db, String(org));
           remind(
             db,
             String(org),

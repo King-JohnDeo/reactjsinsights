@@ -29,6 +29,16 @@ Configure Vercel server secrets, OTP verification, production administrator, bac
 
 The production origin is https://reactjsinsights.vercel.app. Set PG_ORIGIN to this exact origin in Vercel Production. An explicit PG_ORIGIN overrides the default. Previews require their own configured origin. Login and uploads compare the browser Origin against the same server-side value. No cross-origin sharing is required.
 
-Set MONGODB_URI in Vercel Production and verify the deployment network can reach Atlas. The health handler returns a generic 503 and logs only an atlas_health_failed category on failure. Production OTP requires PG_OTP_ENABLED=yes, PG_OTP_URL and PG_OTP_TOKEN for the adapter contract in API_DESIGN.md. No production demo login is available. Local npm run dev uses only demo accounts.
+Set MONGODB_URI in Vercel Production and verify the deployment network can reach Atlas. The health handler returns a generic 503 and logs only an atlas_health_failed category on failure. Production OTP supports Twilio Verify or the custom gateway. See README.md for activation. No production demo login is available. Local npm run dev uses only demo accounts.
 
-The local suite now has 15 tests. A production smoke test confirmed that the canonical origin reaches the 401 authentication boundary while unrelated and absent origins get 403. A local Chrome test verified development OTP, sign-out and private image isolation. Recheck the deployed health endpoint and signed-out login after redeployment.
+The local suite now has 19 tests. A production smoke test confirmed that the canonical origin reaches the 401 authentication boundary while unrelated and absent origins get 403. A local Chrome test verified development OTP, sign-out and private image isolation. Recheck the deployed health endpoint and signed-out login after redeployment.
+
+## Twilio Verify
+
+The opt-in Twilio adapter supports Indian mobile numbers, a secure browser challenge cookie, atomic resend limits and single-use verification. A local mobile browser test used mocked SMS responses. A rolled-back Atlas test exercised the cooldown, attempts, expiry and replay rejection. Live delivery, first admin registration and deployment remain pending.
+
+## Manual UPI requests
+
+Implemented owner controls, private invoice balance links, local multi-tenant mock checkout, payment request history, manual sharing, event verification, receipt generation and a reconciliation queue. The simulator selects one mock merchant per organization. It runs only in the existing non-Vercel demo environment. Production allows permanent invoice balance reads but rejects mock request creation, checkout and mock webhooks. Real merchant onboarding, settlement, live webhook verification and refunds remain disabled. No payment provider subscription is needed for local tests.
+
+Run npm run check for the domain tests and production build. Run node tests/payment-browser.mjs from the project root with Chrome installed to exercise a temporary demo database, two concurrent checkout attempts, balance refresh, receipt and all three owner entry points. The browser test uses loopback port 3497.

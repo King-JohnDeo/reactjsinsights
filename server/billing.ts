@@ -50,7 +50,7 @@ export function post(
       amount <= balance(rows(db, org), invoice),
     "Check payment method or amount",
   );
-  add(db, org, "Payment", {
+  return add(db, org, "Payment", {
     guest: g.id,
     property: g.property,
     invoice: invoice.id,

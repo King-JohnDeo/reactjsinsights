@@ -26,46 +26,60 @@ export async function initialize(db: mongo.Db) {
   await db
     .collection("images")
     .createIndex({ org: 1, target: 1 }, { unique: true });
-  await db
-    .collection("records")
-    .createIndexes([
-      { key: { org: 1, id: 1 }, unique: true },
-      { key: { org: 1, kind: 1, at: 1 } },
-      { key: { org: 1, property: 1, kind: 1 } },
-      {
-        key: { org: 1, property: 1, floor: 1, room: 1, bed: 1 },
-        unique: true,
-        partialFilterExpression: { kind: "Bed" },
-        name: "unique_bed",
+  await db.collection("records").createIndexes([
+    { key: { org: 1, id: 1 }, unique: true },
+    {
+      key: { org: 1, invoice: 1 },
+      unique: true,
+      partialFilterExpression: {
+        kind: "PaymentRequest",
+        status: { $in: ["Pending", "Processing"] },
       },
-      {
-        key: { org: 1, bed: 1 },
-        unique: true,
-        partialFilterExpression: {
-          kind: "Guest",
-          status: { $in: ["Occupied", "Notice"] },
-        },
-        name: "occupied",
+      name: "active_payment_request",
+    },
+    { key: { linkKey: 1 }, unique: true, sparse: true, name: "payment_link" },
+    {
+      key: { org: 1, kind: 1, ref: 1 },
+      unique: true,
+      partialFilterExpression: { kind: "GatewayEvent" },
+      name: "payment_event",
+    },
+    { key: { org: 1, kind: 1, at: 1 } },
+    { key: { org: 1, property: 1, kind: 1 } },
+    {
+      key: { org: 1, property: 1, floor: 1, room: 1, bed: 1 },
+      unique: true,
+      partialFilterExpression: { kind: "Bed" },
+      name: "unique_bed",
+    },
+    {
+      key: { org: 1, bed: 1 },
+      unique: true,
+      partialFilterExpression: {
+        kind: "Guest",
+        status: { $in: ["Occupied", "Notice"] },
       },
-      {
-        key: { org: 1, guest: 1, date: 1 },
-        unique: true,
-        partialFilterExpression: { kind: "Invoice" },
-        name: "invoice_period",
-      },
-      {
-        key: { org: 1, ref: 1 },
-        unique: true,
-        partialFilterExpression: { kind: "Payment", ref: { $gt: "" } },
-        name: "payment_reference",
-      },
-      {
-        key: { org: 1, invoice: 1, date: 1 },
-        unique: true,
-        partialFilterExpression: { kind: "Reminder" },
-        name: "daily_reminder",
-      },
-    ]);
+      name: "occupied",
+    },
+    {
+      key: { org: 1, guest: 1, date: 1 },
+      unique: true,
+      partialFilterExpression: { kind: "Invoice" },
+      name: "invoice_period",
+    },
+    {
+      key: { org: 1, ref: 1 },
+      unique: true,
+      partialFilterExpression: { kind: "Payment", ref: { $gt: "" } },
+      name: "payment_reference",
+    },
+    {
+      key: { org: 1, invoice: 1, date: 1 },
+      unique: true,
+      partialFilterExpression: { kind: "Reminder" },
+      name: "daily_reminder",
+    },
+  ]);
 }
 export async function principal(
   db: mongo.Db,
@@ -93,14 +107,12 @@ export async function login(db: mongo.Db, mobile: string) {
     .findOne({ active: true, mobile });
   check(account, "Account unavailable");
   const key = token();
-  await db
-    .collection("sessions")
-    .insertOne({
-      key: hash(key),
-      org: account.org,
-      mobile,
-      expires: new Date(Date.now() + 28800000),
-    });
+  await db.collection("sessions").insertOne({
+    key: hash(key),
+    org: account.org,
+    mobile,
+    expires: new Date(Date.now() + 28800000),
+  });
   return key;
 }
 export async function runTransaction<T>(
@@ -109,14 +121,12 @@ export async function runTransaction<T>(
   const c = await connectMongo();
   const db = c.db;
   if (!db) throw Error("Database unavailable");
-  return c
-    .getClient()
-    .withSession((session) =>
-      session.withTransaction(() => fn(db, session), {
-        readConcern: { level: "snapshot" },
-        writeConcern: { w: "majority" },
-      }),
-    );
+  return c.getClient().withSession((session) =>
+    session.withTransaction(() => fn(db, session), {
+      readConcern: { level: "snapshot" },
+      writeConcern: { w: "majority" },
+    }),
+  );
 }
 
 export async function applyCommand<T>(
@@ -198,6 +208,16 @@ export async function applyCommand<T>(
         { session },
       );
     await db.collection("sessions").deleteMany({ org: target }, { session });
+  }
+  if (state.pendingImage) {
+    const { target, body } = state.pendingImage;
+    await db
+      .collection("images")
+      .updateOne(
+        { org, target },
+        { $set: { body, updatedAt: new Date() } },
+        { upsert: true, session },
+      );
   }
   const changed = state.records.filter((x) => state.changed.has(x.id));
   if (changed.length)

@@ -1,3 +1,4 @@
+import { beginOtp, confirmOtp } from "../../server/otp.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connectMongo } from "../../server/mongo.ts";
@@ -23,19 +24,55 @@ async function testAtlas() {
         await db
           .collection("users")
           .insertOne({ ...owner, active: true }, { session });
-        await db
-          .collection("sessions")
-          .insertOne(
-            {
-              key: hash(key),
-              org,
-              mobile: owner.mobile,
-              expires: new Date(Date.now() + 60000),
-            },
-            { session },
-          );
+        await db.collection("sessions").insertOne(
+          {
+            key: hash(key),
+            org,
+            mobile: owner.mobile,
+            expires: new Date(Date.now() + 60000),
+          },
+          { session },
+        );
         assert.deepEqual(await principal(db, key, session), owner);
         assert.equal(await principal(db, token(), session), undefined);
+        let sends = 0;
+        const fake = {
+          async start() {
+            sends++;
+            return "test-sid";
+          },
+          async verify(_mobile: string, _sid: string, code: string) {
+            return code === "123456";
+          },
+        };
+        const begin = () => beginOtp(db, owner.mobile, fake, session);
+        const confirm = (challenge: string, code = "123456") =>
+          confirmOtp(db, owner.mobile, challenge, code, fake, session);
+        const challenge = await begin();
+        await begin();
+        assert.equal(sends, 1);
+        assert.equal(await confirm(token()), false);
+        assert.equal(await confirm(challenge), true);
+        assert.equal(await confirm(challenge), false);
+        await db
+          .collection("users")
+          .updateOne({ org }, { $unset: { otp: "" } }, { session });
+        const limited = await begin();
+        for (let i = 0; i < 5; i++)
+          assert.equal(await confirm(limited, "000000"), false);
+        assert.equal(await confirm(limited), false);
+        await db
+          .collection("users")
+          .updateOne({ org }, { $unset: { otp: "" } }, { session });
+        const expired = await begin();
+        await db
+          .collection("users")
+          .updateOne(
+            { org },
+            { $set: { "otp.expires": new Date(0) } },
+            { session },
+          );
+        assert.equal(await confirm(expired), false);
         const run = (action: string, fields: Form) =>
           applyCommand(db, session, owner, (state, user) =>
             execute(state, user, { action, request: randomUUID(), ...fields }),
@@ -100,7 +137,7 @@ async function testAtlas() {
       assert.equal(await db.collection(table).countDocuments({ org }), 0);
     }
     console.log(
-      "Atlas session, guest allocation, rent, deposit, checkout and rollback verified",
+      "Atlas OTP limits, session, guest allocation, rent, deposit, checkout and rollback verified",
     );
   } finally {
     await c.destroy();

@@ -4,6 +4,7 @@ import type { Row, User } from "./db.ts";
 export type Account = User & { active: boolean };
 export class Workspace {
   records: Row[] = [];
+  pendingImage?: { target: string; body: Buffer };
   inserted = new Set<string>();
   changed = new Set<string>();
   requests = new Set<string>();

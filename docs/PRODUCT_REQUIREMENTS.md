@@ -640,3 +640,14 @@ If an essential credential or architectural decision is missing, explain the blo
 Explain major implementation decisions because I also want to learn Node.js and full-stack development.
 
 Begin inspecting and implementing the project now.
+## Manual UPI rent requests
+
+Owners can open UPI requests in Payments, on an occupied room card or in a guest profile. Choose an invoice and enter the full balance or a smaller amount. The amount includes paise. The local simulator accepts 1 hour, 24 hours, 48 hours and 7 days. A future live provider must confirm the expiry options and the owner's verified settlement account before checkout is enabled.
+
+The permanent invoice link is read-only and tracks payments and reversals. Treat the link as private. Anyone holding it can see the business name, billing date and outstanding balance. Share the separate expiring request to collect a payment. Copy opens no external app. WhatsApp and SMS open a draft for manual review. The owner sends the message. Resending uses the same link and original expiry.
+
+One active request is allowed per invoice. Regeneration replaces a pending link atomically. Failed, expired and cancelled requests can be regenerated up to the current balance. Processing blocks replacement while the outcome is unknown. Paid requests cannot collect again, including after reversal. A new request can collect a remaining balance.
+
+The owner sees the request history and can download a receipt for posted payments. The guest can print the receipt from a completed request. Unapplied captures appear under Payments for review. Resolve one only after reconciling it and entering a reference. Recording a resolution never sends money.
+
+The local simulation is for fictional data. It cannot charge a UPI account or settle funds. An external phone cannot reach a localhost link. Do not share demo links with actual residents.
