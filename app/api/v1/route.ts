@@ -1,12 +1,21 @@
+import {
+  beginOtp,
+  confirmOtp,
+  otpProvider,
+  challengeSeconds,
+} from "@/server/otp";
+import { indianNumber } from "@/server/twilio";
 import { acceptsOrigin } from "@/server/origin";
 import { database, authenticated, principal, login } from "@/server/atlas";
 import { gateway, configured } from "@/server/providers";
 import { pick, reserve } from "@/server/assistant";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import sharp from "sharp";
 import {
   Problem,
   auth,
+  issue,
   open,
   session,
   hash,
@@ -25,46 +34,147 @@ export async function POST(req: NextRequest) {
     });
   if (!acceptsOrigin(req.headers.get("origin")))
     return reply({ code: "ORIGIN_DENIED", error: "Unauthorized origin" }, 403);
-  if (!req.headers.get("content-type")?.startsWith("application/json"))
+  const signedOut = () =>
+    reply(
+      {
+        error: "Sign in to continue",
+        demo,
+        ready: demo || !!otpProvider(),
+      },
+      401,
+    );
+  const multipart = req.headers
+    .get("content-type")
+    ?.startsWith("multipart/form-data");
+  if (
+    !multipart &&
+    !req.headers.get("content-type")?.startsWith("application/json")
+  )
     return reply({ error: "Expected JSON" }, 415);
   const db = demo ? open() : undefined;
   try {
-    const body = await req.text();
+    const key = req.cookies.get("pg")?.value || "";
+    let data: FormData | undefined;
+    if (multipart) {
+      const size = Number(req.headers.get("content-length"));
+      check(size > 0 && size <= 3100000, "Choose a JPEG or PNG up to 3 MB.");
+      const actor = db
+        ? session(db, key)
+        : await principal(await database(), key);
+      if (actor?.role !== "PG_OWNER") return signedOut();
+      data = await req.formData();
+    }
+    const body = data ? data.get("command") : await req.text();
+    check(typeof body === "string");
     check(body.length <= 64000);
     const f = z
       .record(z.string().max(40), z.string().max(50000))
       .parse(JSON.parse(body));
-    const key = req.cookies.get("pg")?.value || "";
     const bucket =
-      (["otp", "verify"].includes(f.action) ? "auth" : hash(key)) +
+      (["otp", "verify", "demoLogin"].includes(f.action) ? "auth" : hash(key)) +
       Math.floor(Date.now() / 60000);
     const count = (limits.get(bucket) || 0) + 1;
     if (limits.size > 10000) limits.clear();
     limits.set(bucket, count);
     if (count > (bucket.startsWith("auth") ? 30 : 180))
       return reply({ error: "Try again in a minute" }, 429);
-    if (!demo && ["otp", "verify"].includes(f.action)) {
+    let photo: Buffer | undefined;
+    if (data) {
+      check(["Add guest", "Edit guest", "Collect rent"].includes(f.action));
+      const file = data.get("photo");
       check(
-        configured("OTP") && /^\d{10}$/.test(f.mobile),
-        "Mobile verification unavailable",
+        file instanceof File && file.size > 0 && file.size <= 3000000,
+        "Choose a JPEG or PNG up to 3 MB.",
       );
-      check(f.action === "otp" || /^\d{6}$/.test(f.code), "Invalid code");
+      try {
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const signature = bytes.subarray(0, 8).toString("hex");
+        check(
+          signature.startsWith("ffd8ff") || signature === "89504e470d0a1a0a",
+        );
+        const image = sharp(bytes, { limitInputPixels: 16000000 }).rotate();
+        photo =
+          f.action === "Collect rent"
+            ? await image
+                .resize(2400, 2400, { fit: "inside", withoutEnlargement: true })
+                .jpeg({ quality: 92 })
+                .toBuffer()
+            : await image
+                .resize(384, 384, { fit: "cover" })
+                .jpeg({ quality: 85 })
+                .toBuffer();
+      } catch {
+        throw new Problem(
+          "Choose a valid JPEG or PNG photo up to 16 megapixels.",
+        );
+      }
+    }
+    if (f.action === "demoLogin") {
+      if (!demo || !db) return reply({ error: "Demo login unavailable" }, 403);
+      const mobile = f.account === "admin" ? "9000000000" : "9000000001";
+      return tx(db, () => {
+        const account = db
+          .prepare(
+            "select mobile from users where mobile=? and org=? and active=1",
+          )
+          .get(mobile, f.account === "admin" ? "platform" : "sunrise");
+        if (!account) return reply({ error: "Demo account unavailable" }, 403);
+        const key = issue(db, mobile);
+        const user = session(db, key);
+        check(user);
+        const response = reply({
+          ...execute(db, user, { action: "read" }),
+          providers: { sms: false, whatsapp: false, payments: false },
+        });
+        response.cookies.set("pg", key, {
+          httpOnly: true,
+          sameSite: "strict",
+          maxAge: 28800,
+          path: "/",
+        });
+        return response;
+      });
+    }
+    if (!demo && ["otp", "verify"].includes(f.action)) {
+      const provider = otpProvider();
+      check(provider, "Mobile verification unavailable");
+      const mobile = indianNumber(f.mobile || "");
       const atlas = await database();
-      const user = await atlas
-        .collection("users")
-        .findOne({ mobile: f.mobile, active: true });
-      const result = user
-        ? await gateway("OTP", {
-            action: f.action,
-            mobile: f.mobile,
-            code: f.action === "verify" ? f.code : undefined,
-          })
-        : {};
-      if (f.action === "otp") return reply({ pending: true });
-      if (result.verified !== true || result.mobile !== f.mobile || !user)
-        return reply({ error: "Invalid or expired verification" }, 401);
+      if (f.action === "otp") {
+        const challenge = await beginOtp(atlas, mobile, provider);
+        const res = reply({ pending: true });
+        res.cookies.set("__Host-pg-otp", challenge, {
+          httpOnly: true,
+          sameSite: "strict",
+          secure: true,
+          maxAge: challengeSeconds,
+          path: "/",
+        });
+        return res;
+      }
+      const valid = await confirmOtp(
+        atlas,
+        mobile,
+        req.cookies.get("__Host-pg-otp")?.value || "",
+        f.code || "",
+        provider,
+      );
+      if (!valid)
+        return reply(
+          {
+            error: "Invalid or expired code. Try again or request a new code.",
+          },
+          400,
+        );
       const res = reply({});
-      res.cookies.set("pg", await login(atlas, f.mobile), {
+      res.cookies.set("__Host-pg-otp", "", {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: true,
+        maxAge: 0,
+        path: "/",
+      });
+      res.cookies.set("pg", await login(atlas, mobile), {
         httpOnly: true,
         sameSite: "strict",
         secure: true,
@@ -131,15 +241,6 @@ export async function POST(req: NextRequest) {
       sms: configured("SMS"),
       whatsapp: configured("WHATSAPP"),
     };
-    const signedOut = () =>
-      reply(
-        {
-          error: "Sign in to continue",
-          demo,
-          ready: demo || configured("OTP"),
-        },
-        401,
-      );
     if (!db) {
       if (f.action === "logout") {
         if (key)
@@ -154,7 +255,7 @@ export async function POST(req: NextRequest) {
       }
       if (!key) return signedOut();
       const snapshot = await authenticated(key, (workspace, user) =>
-        execute(workspace, user, f),
+        execute(workspace, user, f, photo),
       );
       return snapshot ? reply({ ...snapshot, providers }) : signedOut();
     }
@@ -181,7 +282,7 @@ export async function POST(req: NextRequest) {
       }
       const user = session(db, key);
       if (!user) return signedOut();
-      return reply({ ...execute(db, user, f), providers });
+      return reply({ ...execute(db, user, f, photo), providers });
     });
   } catch (e) {
     if (e instanceof Problem) return reply({ error: e.message }, 400);

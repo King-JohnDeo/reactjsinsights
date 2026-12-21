@@ -1,3 +1,4 @@
+import { reconcile } from "./payment-requests.ts";
 import { applyCommand, database, runTransaction } from "./atlas.ts";
 import { bill } from "./billing.ts";
 import { check, rows } from "./db.ts";
@@ -24,6 +25,7 @@ export async function processAtlasJobs() {
     const jobs = await atomic((state) => {
       if (org !== "platform") {
         bill(state, org, day);
+        reconcile(state, org);
         remind(
           state,
           org,

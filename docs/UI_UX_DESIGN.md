@@ -4,8 +4,8 @@ Create a premium, modern, clean and mobile-first interface.
 
 Use the following design system:
 
-- Primary colour: #08664F
-- Background: #F4F7F6
+- Primary colour: #123B80
+- Background: #F4F8FD
 - Success: #16A34A
 - Warning: #D97706
 - Overdue: #DC5252

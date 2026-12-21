@@ -5,8 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "PG360",
     start_url: "/",
     display: "standalone",
-    theme_color: "#08664F",
-    background_color: "#F4F7F6",
+    theme_color: "#123B80",
+    background_color: "#F4F8FD",
     icons: [192, 512].map((n) => ({
       src: "/pg" + n + ".png",
       sizes: n + "x" + n,

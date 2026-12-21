@@ -1,3 +1,8 @@
+import {
+  reconcile,
+  requestCommands,
+  ownerRequest,
+} from "./payment-requests.ts";
 import { Workspace } from "./workspace.ts";
 import { configured } from "./providers.ts";
 import { parse } from "csv-parse/sync";
@@ -35,7 +40,7 @@ export function date(s: string) {
   );
   return s;
 }
-export function execute(db: DB, user: User, f: Form) {
+export function execute(db: DB, user: User, f: Form, photo?: Buffer) {
   const { org, role } = user,
     admin = role === "SUPER_ADMIN",
     action = f.action;
@@ -126,12 +131,30 @@ export function execute(db: DB, user: User, f: Form) {
       });
   }
   if (!admin) bill(db, org, today());
+  if (!admin) reconcile(db, org);
   const items = rows(db, org);
   const get = (kind: string, id: string) => {
     const record = items.find((x) => x.kind === kind && x.id === id);
     check(record, "Record unavailable");
     return record;
   };
+  function savePhoto(id: string, kind: "avatar" | "proof" = "avatar") {
+    if (!photo) return;
+    const target = kind + ":" + id;
+    if (db instanceof Workspace) db.pendingImage = { target, body: photo };
+    else
+      db.prepare("insert or replace into images values(?,?,?)").run(
+        org,
+        target,
+        photo,
+      );
+    patch(
+      db,
+      org,
+      id,
+      kind === "proof" ? { proofVersion: token() } : { photoVersion: token() },
+    );
+  }
   if (action !== "read") {
     check(/^[a-f0-9-]{36}$/.test(f.request || ""), "Missing operation ID");
     if (db instanceof Workspace) {
@@ -298,7 +321,9 @@ export function execute(db: DB, user: User, f: Form) {
           method: f.method,
         });
       };
-      if (action === "Import CSV") {
+      if (requestCommands.includes(action)) {
+        ownerRequest(db, org, f, money(f.amount), demo);
+      } else if (action === "Import CSV") {
         get("Property", f.property);
         let records: string[][];
         try {
@@ -470,9 +495,14 @@ export function execute(db: DB, user: User, f: Form) {
         const invoice = get("Invoice", f.invoice),
           g = get("Guest", invoice.guest);
         check(
+          !f.guest || f.guest === invoice.guest,
+          "Invoice does not belong to the selected guest",
+        );
+        check(
           g.status !== "Left" && date(f.date) <= today() && f.date >= g.date,
         );
-        post(db, org, g, invoice, money(f.amount), f);
+        const payment = post(db, org, g, invoice, money(f.amount), f);
+        savePhoto(payment, "proof");
       } else if (action === "Reverse") {
         const p = get("Payment", f.id);
         check(
@@ -508,6 +538,7 @@ export function execute(db: DB, user: User, f: Form) {
           advance,
           status: "Occupied",
         });
+        savePhoto(guest);
         bill(db, org, today());
         const updated = rows(db, org);
         if (money(f.received))
@@ -553,7 +584,10 @@ export function execute(db: DB, user: User, f: Form) {
             notes: today(),
           });
         }
-        if (action === "Edit guest") patch(db, org, g.id, details());
+        if (action === "Edit guest") {
+          patch(db, org, g.id, details());
+          savePhoto(g.id);
+        }
       } else if (action === "Add property")
         add(db, org, "Property", { name: label(f.name) });
       else if (action === "Add room") {
@@ -599,9 +633,10 @@ export function execute(db: DB, user: User, f: Form) {
         patch(db, org, f.id, { status: f.status });
       } else check(false, "Unauthorized action");
     }
+    if (!admin) reconcile(db, org);
     add(db, org, "Audit", {
       name: action,
-      ref: f.id || "",
+      ref: f.id || f.invoice || "",
       mobile: user.mobile,
       date: today(),
     });
@@ -632,5 +667,12 @@ export function execute(db: DB, user: User, f: Form) {
           )
           .all()
     : [];
-  return { user, usage, items: rows(db, org), businesses, day: today() };
+  return {
+    mockRequests: demo,
+    user,
+    usage,
+    items: rows(db, org),
+    businesses,
+    day: today(),
+  };
 }

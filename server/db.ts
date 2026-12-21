@@ -11,6 +11,16 @@ export function check(ok: unknown, message = "Invalid request"): asserts ok {
 }
 export type Form = Record<string, string>;
 export type Row = {
+  linkKey?: string;
+  expiresAt?: number;
+  merchant?: string;
+  attempt?: string;
+  startingBalance?: number;
+  requestId?: string;
+  documentId?: string;
+  documentType?: import("./document-types.ts").DocumentType;
+  photoVersion?: string;
+  proofVersion?: string;
   id: string;
   org: string;
   kind: string;
@@ -54,6 +64,9 @@ create unique index if not exists unique_bed on records(org,json_extract(data,'$
 create unique index if not exists occupied on records(org,json_extract(data,'$.bed')) where kind='Guest' and json_extract(data,'$.status')!='Left';
 create unique index if not exists period on records(org,json_extract(data,'$.guest'),json_extract(data,'$.date')) where kind='Invoice';
 create unique index if not exists reference on records(org,json_extract(data,'$.ref')) where kind='Payment' and json_extract(data,'$.ref')!='';
+create unique index if not exists payment_link on records(json_extract(data,'$.linkKey')) where json_extract(data,'$.linkKey') is not null;
+create unique index if not exists active_payment_request on records(org,json_extract(data,'$.invoice')) where kind='PaymentRequest' and json_extract(data,'$.status') in ('Pending','Processing');
+create unique index if not exists payment_event on records(org,json_extract(data,'$.ref')) where kind='GatewayEvent';
 create index if not exists scope on records(org,kind,at);
 create table if not exists images(org text,target text,body blob,primary key(org,target));
 create table if not exists requests(org text,id text,primary key(org,id));`);

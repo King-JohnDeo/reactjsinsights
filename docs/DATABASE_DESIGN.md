@@ -40,3 +40,13 @@ Atlas commands read one organization in a snapshot transaction, record changes i
 ## Backup and recovery
 
 Configure Atlas backups and recovery objectives before onboarding customers. Verify the cluster tier supports the chosen backup policy. Test a restore to a separate cluster with the scheduler and external services disabled. Verify indexes and counts, expire restored sessions, reconcile payments and queued messages, then switch the server-side connection setting. No existing SQLite business data is automatically migrated.
+
+## Invoice links and manual UPI
+
+SQLite and Atlas use the tenant records collection. Existing invoices gain an optional independent random 256-bit linkKey on first use. No backfill is needed. Both databases have a unique index on populated link keys, a unique event reference per organization and a partial unique index allowing one Pending or Processing request per organization and invoice. SQLite creates these on open. Run the existing npm run db:init against the intended Atlas database before rollout. Do not apply TTL indexes to financial history.
+
+- PaymentRequest stores the invoice, guest, property, integer paise, server-selected merchant, expiry in epoch milliseconds, status and separate bearer linkKey. A replacement references its predecessor. Processing records the attempt and startingBalance.
+- GatewayEvent records the verified reference, amount, merchant, attempt's request ID and result. Replays of the same outcome never post another Payment. Payment.requestId and merchant link the existing receipt and ledger to the request.
+- Reconciliation records the entire unapplied capture, original reference, outstanding balance and Open or Resolved state. The resolution reference and audit entry preserve the reason without modifying rent. Audit records also track request transitions.
+- SQLite uses BEGIN IMMEDIATE for mutations. Atlas owner commands run in snapshot transactions with the existing organization revision lock. Permanent invoice reads on Atlas use a single snapshot. Simulated charges are restricted to local SQLite.
+- Link keys are bearer credentials stored with private records for owner resends. Restrict database access and backups. Never log request bodies or post these links to public channels.

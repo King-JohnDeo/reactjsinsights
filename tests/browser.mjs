@@ -56,13 +56,37 @@ try {
   await page.getByLabel("Verification code").fill(code);
   await click("Verify and sign in");
   await click("Rooms");
-  await page.getByText("Ground floor", { exact: true }).waitFor();
+  await page
+    .locator(".floor-select b")
+    .getByText("Ground floor", { exact: true })
+    .waitFor();
+  await click("Next floor");
+  if ((await page.locator(".room-floor:visible").count()) !== 1)
+    throw Error("Expected one visible floor");
+  await page.getByRole("button", { name: /Choose floor/ }).click();
+  await page.getByRole("option", { name: /Second floor/ }).click();
   if (await page.evaluate(() => document.documentElement.scrollWidth > 390))
     throw Error("Horizontal overflow");
-  await page.locator(".Available").first().click();
-  await page.getByText("Add guest · 1/3").waitFor();
+  await page.locator(".Available:visible").first().click();
+  await page
+    .getByRole("dialog", { name: "Add guest" })
+    .locator('[aria-current="step"]')
+    .filter({ hasText: "Details" })
+    .waitFor();
   await click("Cancel");
   await click("Home");
+  const collections = page.getByRole("heading", {
+    name: "Rent collections",
+    exact: true,
+  });
+  for (const tab of ["Payments", "Rooms"]) {
+    await click(tab);
+    if (await collections.count()) throw Error("Rent collections outside Home");
+    await click("Home");
+    await collections.waitFor();
+    if ((await collections.count()) !== 1)
+      throw Error("Duplicate rent collections");
+  }
   await page.waitForFunction(() => window.scrollY === 0);
   await page.screenshot({ path: "/private/tmp/pg-mobile.png" });
   const api = async (action) =>
@@ -104,6 +128,7 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: "/private/tmp/pg-desktop.png" });
   await click("Reports");
+  await page.getByRole("button", { name: / profile$/i }).click();
   await click("Sign out");
   await page.getByLabel("Mobile number").fill("9000000002");
   await click("Get verification code");
@@ -117,6 +142,15 @@ try {
   await page.getByText("Set up your first property").waitFor();
   if ((await page.request.get(privateImage)).ok())
     throw Error("cross-tenant image");
+  await page.getByRole("button", { name: / profile$/i }).click();
+  await click("Sign out");
+  await click("Open owner dashboard");
+  await page.getByText("Rent collected this month").waitFor();
+  await page.getByRole("button", { name: / profile$/i }).click();
+  await click("Sign out");
+  await click("Open admin dashboard");
+  await page.getByText("Register business").waitFor();
+  await page.getByRole("button", { name: / profile$/i }).click();
   await click("Sign out");
   console.log("Browser checks passed");
 } finally {

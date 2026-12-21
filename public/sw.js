@@ -1,5 +1,5 @@
 self.addEventListener("install", (event) =>
-  event.waitUntil(caches.open("pg360-v1").then((c) => c.add("/offline.html"))),
+  event.waitUntil(caches.open("pg360-v3").then((c) => c.add("/offline.html"))),
 );
 self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate" && event.request.method === "GET")

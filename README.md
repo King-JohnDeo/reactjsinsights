@@ -39,11 +39,19 @@ Use either a continuously running Node worker with NODE_ENV=production and injec
 - `npm run browser` runs a separate Webpack development server on loopback port 3489, uses browser.sqlite and requires installed Chrome. It uses synthetic records and writes screenshots under /private/tmp on macOS.
 - Both the default Turbopack build and the Webpack fallback have been checked.
 
+## Twilio Verify production login
+
+1. Create a Twilio Verify service for SMS with six-digit codes. Confirm India is enabled for the service and check any trial recipient restrictions. Use a server-side Twilio API key for the account that owns the service.
+2. Configure Vercel Production with PG_OTP_PROVIDER=twilio, TWILIO_VERIFY_SERVICE_SID (VA prefix), TWILIO_API_KEY_SID (SK prefix) and TWILIO_API_KEY_SECRET. Leave PG_OTP_ENABLED unset until ready to authorize real SMS charges. Twilio mode does not use PG_OTP_URL or PG_OTP_TOKEN.
+3. For initial setup only, put PG_ADMIN_MOBILE in the private workspace .env.local alongside MONGODB_URI. Use the designated administrator's ten-digit Indian number without +91. From reactjsinsights run `npm run admin:init` once. This inserts the administrator directly into the specified Atlas database. Confirm the number and target database before running it. Remove PG_ADMIN_MOBILE afterward. No SMS is sent by setup.
+4. Keep PG_ORIGIN=https://reactjsinsights.vercel.app and MONGODB_URI in Vercel Production. When authorized, set PG_OTP_ENABLED=yes and deploy the new code. Keep real Twilio credentials out of previews. Sign in with the registered phone. The first live test can incur SMS charges.
+5. Disable the integration by removing PG_OTP_ENABLED and redeploying. Local `npm run dev` remains isolated from real SMS. No provider credentials are needed for the local tests.
+
 ## Operator configuration
 
 See docs/IMPLEMENTATION_STATUS.md for release gaps. Production requires HTTPS, PG_ORIGIN with no trailing slash and a verification service. To create the first platform administrator, inject MONGODB_URI and PG_ADMIN_MOBILE into a trusted shell and run `NODE_ENV=production node server/bootstrap.mts` once. The script initializes indexes and inserts a single platform account. No production administrator is created by a build or connection check.
 
-Each provider uses PG_ plus OTP, SMS, WHATSAPP or PAYMENTS and the suffixes _URL, _TOKEN and _ENABLED. Each requires an HTTPS endpoint, a bearer token, the exact value yes for the enable flag and production mode. Use secrets management for both processes. The worker requires NODE_ENV=production. The JSON contracts are documented in docs/API_DESIGN.md. These are gateway contracts and require a compatible provider or translation service. No credentials belong in source or public Next environment variables.
+The custom gateway option uses PG_ plus OTP, SMS, WHATSAPP or PAYMENTS and the suffixes _URL, _TOKEN and _ENABLED. Each requires an HTTPS endpoint, a bearer token, the exact value yes for the enable flag and production mode. Use secrets management for both processes. The worker requires NODE_ENV=production. The JSON contracts are documented in docs/API_DESIGN.md. These are gateway contracts and require a compatible provider or translation service. No credentials belong in source or public Next environment variables.
 
 ## Dependencies
 
@@ -59,3 +67,7 @@ Sample Guest,9000000099,2026-12-19,Second floor,301,A,8500,10000
 ```
 
 The complete original specification is in docs/PRODUCT_REQUIREMENTS.md. The other documents separate design goals from implementation details.
+
+### Manual UPI requests
+
+Run `npm run dev`, open the demo owner dashboard and select **Payments → Request UPI** on an unpaid invoice. Create a request and select **Open** to simulate payment in a new tab. The permanent invoice link is separate and read-only. No paid service or gateway credentials are required. See [the API contract](docs/API_DESIGN.md#manual-upi-api) and [database rollout notes](docs/DATABASE_DESIGN.md#invoice-links-and-manual-upi).
